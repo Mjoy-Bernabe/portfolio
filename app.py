@@ -3,9 +3,10 @@ import os
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 
-from flask import Flask, render_template
+from flask import Flask, jsonify, render_template, request
 from config import Config
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
@@ -93,6 +94,61 @@ def home():
         resume_ok=resume_ok,
         year=datetime.date.today().year,
     )
+
+
+@app.route("/contact", methods=["POST"])
+def contact():
+    form_data = request.get_json(silent=True) or request.form
+
+    def field_text(key):
+        value = form_data.get(key, "")
+        return value.strip() if isinstance(value, str) else ""
+
+    # Quietly accept honeypot submissions so basic bots don't learn the check.
+    if field_text("website"):
+        return jsonify(ok=True)
+
+    name = field_text("name")
+    email = field_text("email")
+    message = field_text("message")
+
+    if not name or len(name) > 120:
+        return jsonify(error="Enter a name under 120 characters."), 400
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
+        return jsonify(error="Enter a valid email address."), 400
+    if not message or len(message) > 10000:
+        return jsonify(error="Enter a message under 10,000 characters."), 400
+
+    api_key = os.environ.get("RESEND_API_KEY")
+    sender = os.environ.get("CONTACT_FROM_EMAIL")
+    if not api_key or not sender:
+        return jsonify(error="Direct sending is not configured yet."), 503
+
+    email_payload = {
+        "from": sender,
+        "to": [Config.EMAIL],
+        "reply_to": email,
+        "subject": f"Portfolio message from {' '.join(name.split())}",
+        "text": f"{message}\n\nFrom: {name}\nReply to: {email}",
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(email_payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "portfolio-contact-form",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            if 200 <= response.status < 300:
+                return jsonify(ok=True)
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        app.logger.exception("Contact email delivery failed")
+
+    return jsonify(error="The message could not be sent right now."), 502
 
 
 if __name__ == "__main__":

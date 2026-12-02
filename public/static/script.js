@@ -39,14 +39,38 @@ if ("IntersectionObserver" in window) {
   items.forEach((el) => io.observe(el));
 } else items.forEach((el) => el.classList.add("in"));
 
-// Contact form -> opens the visitor's email app (no server needed)
+// Send contact form through the server, with an email-app fallback.
 const form = document.getElementById("contact-form");
-form.addEventListener("submit", (e) => {
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const d = new FormData(form);
-  const body = `${d.get("message")}\n\n— ${d.get("name")} (${d.get("email")})`;
-  document.getElementById("form-note").hidden = false;
-  window.location.href = `mailto:${form.dataset.to}?subject=${encodeURIComponent("Portfolio message from " + d.get("name"))}&body=${encodeURIComponent(body)}`;
+  const note = document.getElementById("form-note");
+  const button = form.querySelector('button[type="submit"]');
+  const values = Object.fromEntries(new FormData(form));
+  const mailto = `mailto:${form.dataset.to}?subject=${encodeURIComponent("Portfolio message from " + values.name)}&body=${encodeURIComponent(`${values.message}\n\n— ${values.name} (${values.email})`)}`;
+
+  button.disabled = true;
+  note.textContent = "Sending your message…";
+  note.hidden = false;
+
+  try {
+    const response = await fetch("/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "The message could not be sent.");
+    form.reset();
+    note.textContent = "Thanks! Your message has been sent.";
+  } catch (error) {
+    note.replaceChildren(document.createTextNode(`${error.message} You can `));
+    const link = document.createElement("a");
+    link.href = mailto;
+    link.textContent = "email me directly";
+    note.append(link, document.createTextNode(" instead."));
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // If a skill logo fails to load, just hide it
