@@ -8,7 +8,7 @@ import urllib.request
 from flask import Flask, render_template
 from config import Config
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.config.from_object(Config)
 
 _cache = {"time": 0, "repos": []}
